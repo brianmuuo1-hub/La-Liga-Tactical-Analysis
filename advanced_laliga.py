@@ -1,12 +1,16 @@
 """Compute Anti-Barcelona tactical metrics for La Liga 2020/21.
 Focus: How teams defended and countered against Koeman's Barca.
+WARNING: this file must never be Streamlit's main file -- it reads the
+gitignored data/raw/ pickles and will crash with FileNotFoundError on
+Streamlit Cloud. Point the app at app/streamlit_app.py.
 """
 from pathlib import Path
 import numpy as np
 import pandas as pd
 
-RAW = Path("data/raw")
-OUT = Path("data/processed")
+RAW = Path(__file__).resolve().parent / "data" / "raw"
+OUT = Path(__file__).resolve().parent / "data" / "processed"
+
 
 def main():
     print("Loading events and matches...")
@@ -15,6 +19,13 @@ def main():
 
     # Filter to exclude non-match events
     e = e[e["team"].notna()].copy()
+
+    # This cache keeps raw [x, y] lists (no location_x split like the EPL slim cache)
+    def _loc(s, i):
+        return s.apply(lambda v: float(v[i]) if isinstance(v, list) and len(v) > i else np.nan)
+
+    if "location_x" not in e.columns and "location" in e.columns:
+        e["location_x"] = _loc(e["location"], 0)
 
     # Identify match teams to distinguish Barca from Opponents
     match_map = m.set_index("match_id")[["home_team", "away_team"]].to_dict('index')
@@ -31,6 +42,7 @@ def main():
 
     # Passes in the first 60m of the pitch (StatsBomb X: 0-80)
     e["is_build_up_pass"] = (e["type"] == "Pass") & (e["location_x"] <= 80) & (e["pass_outcome"].isna())
+    e["np_shot"] = (e["type"] == "Shot") & (e["shot_type"] != "Penalty")
 
     # Aggregate per match and team
     stats = e.groupby(["match_id", "team"]).agg(
